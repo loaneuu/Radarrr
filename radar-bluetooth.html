@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#030a1c">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
+<title>Radar Bluetooth</title>
+<style>
+:root{
+  --bg:#030a1c; --panel:#0a1734; --panel2:#10214a; --line:#1d3568;
+  --ink:#eaf4ff; --dim:#9db4d8;
+  --blue:#2f7bff; --cyan:#2ee6ff; --warn:#ffc46b;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{
+  color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  min-height:100vh;min-height:100svh;
+  background:radial-gradient(120vw 90vw at 50% 210px,#0b2a6b 0,#061437 45%,var(--bg) 78%) no-repeat var(--bg);
+  padding:calc(var(--st) + 10px) max(16px,env(safe-area-inset-right)) calc(var(--sb) + 112px) max(16px,env(safe-area-inset-left));
+}
+button,a{font:inherit;color:inherit;touch-action:manipulation}
+button{border:0;background:none;cursor:pointer;-webkit-user-select:none;user-select:none}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+main,header{max-width:520px;margin-inline:auto}
+
+header{display:flex;align-items:center;gap:8px;min-height:44px}
+h1{font-size:20px;font-weight:700;letter-spacing:-.01em;flex:1}
+.icon{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(47,123,255,.14);color:var(--cyan)}
+.icon:active{background:rgba(47,123,255,.34)}
+.icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.icon[aria-pressed=false]{color:var(--dim)}
+.icon[aria-pressed=false] .wave{display:none}
+.icon[aria-pressed=true] .mute{display:none}
+
+/* Radar */
+.radar{position:relative;width:min(100%,50svh,420px);min-width:250px;aspect-ratio:1;margin:8px auto 0}
+.clip{position:absolute;inset:0;border-radius:50%;overflow:hidden}
+.disc,.sweep,.grid,.radar canvas{position:absolute;inset:0;width:100%;height:100%}
+.disc{border-radius:50%;background:radial-gradient(circle,rgba(46,230,255,.16),rgba(47,123,255,.10) 45%,rgba(3,10,28,.75) 100%);
+  box-shadow:0 0 0 1px rgba(46,230,255,.35),0 0 50px rgba(47,123,255,.30),inset 0 0 46px rgba(47,123,255,.24);transition:box-shadow .6s}
+.live .disc{box-shadow:0 0 0 1.5px rgba(46,230,255,.8),0 0 80px rgba(47,123,255,.6),inset 0 0 60px rgba(47,123,255,.36)}
+.sweep{border-radius:50%;opacity:0;transition:opacity .5s;will-change:transform;
+  background:conic-gradient(from 0deg,rgba(46,230,255,0) 0 62%,rgba(47,123,255,.16) 78%,rgba(46,230,255,.62) 99.6%,#d9fbff 100%);
+  -webkit-mask:radial-gradient(circle,#000 0 70%,transparent 70.5%);mask:radial-gradient(circle,#000 0 70%,transparent 70.5%)}
+.live .sweep{opacity:1}
+.ping{position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--cyan);opacity:0}
+.live .ping{animation:ping 3.6s cubic-bezier(.2,.6,.4,1) infinite}
+.live .ping+.ping{animation-delay:1.8s}
+@keyframes ping{from{transform:scale(.06);opacity:.7}to{transform:scale(1);opacity:0}}
+.grid{fill:none;stroke:rgba(104,170,255,.30);stroke-width:.35}
+.grid text{fill:#a9c6f0;stroke:none;font:600 3.1px var(--mono);text-anchor:middle}
+.grid .rim{stroke-dasharray:.6 1.6;stroke:rgba(46,230,255,.75);stroke-width:1.2}
+.grid .me{fill:var(--cyan);stroke:none;filter:drop-shadow(0 0 2px var(--cyan))}
+
+.status{text-align:center;margin-top:14px;min-height:50px}
+.status strong{display:block;font-size:19px;letter-spacing:-.01em}
+.status span{display:block;color:var(--dim);font-size:15px;text-wrap:balance}
+
+.notice{margin-top:14px;padding:16px;border-radius:18px;background:var(--panel);border:1px solid var(--line)}
+.notice h2{font-size:17px;margin-bottom:4px}
+.notice p{color:var(--dim);font-size:15px}
+.notice button{margin-top:10px}
+.notice.warn{border-color:rgba(255,196,107,.5)}
+.notice.warn h2{color:var(--warn)}
+
+/* Liste */
+.listhead{display:flex;align-items:center;justify-content:space-between;margin:22px 0 8px;min-height:44px;gap:12px}
+.listhead h2{font-size:18px}
+.chip{min-height:44px;padding:0 14px;border-radius:22px;font-size:14px;font-weight:600;color:var(--dim);background:rgba(47,123,255,.12)}
+.chip[aria-pressed=true]{background:rgba(46,230,255,.18);color:var(--cyan)}
+ul{list-style:none;padding:0}
+#list{display:grid;gap:8px}
+.dev{width:100%;display:grid;grid-template-columns:36px 1fr auto;gap:12px;align-items:center;text-align:left;padding:12px 14px;min-height:64px;border-radius:16px;background:var(--panel);border:1px solid transparent;transition:background .2s,opacity .4s}
+.dev:active{background:var(--panel2)}
+.dev.sel{border-color:var(--cyan)}
+.dev.new{animation:rise .5s cubic-bezier(.2,.8,.3,1)}
+@keyframes rise{from{transform:translateY(12px);opacity:0;background:#17408f}}
+.bars{display:flex;align-items:flex-end;gap:3px;height:24px}
+.bars i{flex:1;border-radius:2px;background:#29427a}
+.bars i:nth-child(1){height:30%}.bars i:nth-child(2){height:53%}.bars i:nth-child(3){height:76%}.bars i:nth-child(4){height:100%}
+.bars[data-n="1"] i:nth-child(-n+1),.bars[data-n="2"] i:nth-child(-n+2),.bars[data-n="3"] i:nth-child(-n+3),.bars[data-n="4"] i{background:var(--cyan)}
+.stale .bars{opacity:.4}
+.dev b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev .who{min-width:0}
+.dev small{display:block;color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev .val{font:600 15px var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--cyan)}
+.stale .val,.dev .none{color:var(--dim)}
+
+/* Commandes */
+.dock{position:fixed;inset:auto 0 0;z-index:5;padding:22px 16px calc(var(--sb) + 14px);background:linear-gradient(transparent,var(--bg) 34%)}
+.dock div{max-width:520px;margin:auto;display:flex;gap:10px}
+.btn{min-height:54px;padding:0 14px;white-space:nowrap;border-radius:27px;font-weight:650;font-size:17px;transition:transform .12s,filter .2s}
+.btn:active{transform:scale(.97);filter:brightness(1.15)}
+.btn:disabled{opacity:.55}
+.primary{background:linear-gradient(180deg,#3f8bff,#1b5ff0);color:#fff;box-shadow:0 6px 26px rgba(47,123,255,.5),inset 0 1px 0 rgba(255,255,255,.3)}
+.stop{background:#dff9ff;color:#04203f;box-shadow:0 6px 26px rgba(46,230,255,.35)}
+.quiet{background:#142a5c;color:var(--ink)}
+.dock .primary,.dock .stop{flex:1.4}.dock .quiet{flex:1}
+.small{min-height:46px;font-size:16px;border-radius:23px}
+.wide{width:100%}
+
+/* Feuilles */
+dialog{color:inherit;border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:88vh;max-height:88dvh;background:#081330;border-radius:26px 26px 0 0;box-shadow:0 -1px 0 var(--line),0 -20px 70px rgba(0,0,0,.6);overscroll-behavior:contain}
+dialog[open]{animation:sheet .34s cubic-bezier(.2,.85,.25,1)}
+@keyframes sheet{from{transform:translateY(60%);opacity:0}}
+dialog::backdrop{background:rgba(1,5,16,.66)}
+.sheethead{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:14px 12px 10px 20px;background:#081330}
+.sheethead h2{flex:1;font-size:21px;line-height:1.2;overflow-wrap:anywhere}
+.sheetbody{padding:4px 20px calc(var(--sb) + 24px)}
+.sheetbody h3{font-size:16px;margin:24px 0 6px}
+.sheetbody p{color:var(--dim);font-size:15px}
+.gauge{padding:18px;border-radius:20px;background:var(--panel)}
+.gauge .big{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.gauge .dbm{font:600 15px var(--mono);color:var(--cyan);margin-top:4px}
+.gauge .dbm.off{color:var(--dim)}
+.track{height:12px;border-radius:6px;background:#1a2f61;margin:16px 0 6px;overflow:hidden}
+.track i{display:block;height:100%;width:100%;border-radius:6px;background:linear-gradient(90deg,var(--blue),var(--cyan));transform-origin:left;transform:scaleX(0);transition:transform .35s}
+.ends{display:flex;justify-content:space-between;color:var(--dim);font-size:13px}
+.gauge .btn{margin-top:14px}
+.btn[aria-pressed=true]{background:var(--cyan);color:#04203f}
+dl{display:grid;gap:0}
+dl div{display:flex;justify-content:space-between;gap:18px;padding:11px 0;border-bottom:1px solid #15285a}
+dt{color:var(--dim);font-size:15px;flex:none;max-width:48%}
+dd{text-align:right;font-size:15px;overflow-wrap:anywhere;min-width:0}
+dd.code{font:13px/1.5 var(--mono)}
+.actions{display:grid;gap:10px;margin-top:18px}
+.err{color:var(--warn)!important;margin-top:10px}
+.tests li{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid #15285a;font-size:15px}
+.tests em{font-style:normal;font-weight:600;color:var(--warn);white-space:nowrap}
+.tests em.ok{color:var(--cyan)}
+.opt{margin-top:12px;padding:16px;border-radius:18px;background:var(--panel)}
+.opt h4{font-size:17px}
+.opt ol{padding-left:20px;margin:8px 0 12px;color:var(--dim);font-size:15px}
+.opt li{margin:4px 0}
+a.btn{display:grid;place-items:center;text-decoration:none}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .live .sweep{opacity:0}
+  .live .ping{opacity:.5;transform:scale(.5)}
+}
+@media (orientation:landscape) and (max-height:500px){.radar{width:min(60vw,78svh)}}
+</style>
+</head>
+<body>
+<noscript>
+  <style>header,main,.dock,dialog{display:none!important}</style>
+  <div class="notice warn"><h2>JavaScript est désactivé ici</h2>
+  <p>Vous voyez sans doute ce fichier dans l’aperçu de l’app Fichiers, qui n’exécute pas le code. Mettez le fichier en ligne sur une adresse https://, puis ouvrez cette adresse dans Safari.</p></div>
+</noscript>
+
+<header>
+  <h1>Radar Bluetooth</h1>
+  <button class="icon" id="sound" aria-label="Effets sonores" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="mute" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+  <button class="icon" id="info" aria-label="Compatibilité et aide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/></svg></button>
+</header>
+
+<main>
+  <div class="radar" id="radar">
+    <div class="disc"></div>
+    <svg class="grid" id="grid" viewBox="-50 -50 100 100" aria-hidden="true"></svg>
+    <div class="ping"></div><div class="ping"></div>
+    <div class="clip"><div class="sweep" id="sweep"></div></div>
+    <canvas id="blips" aria-hidden="true"></canvas>
+  </div>
+  <div class="status" role="status"><strong id="stTitle"></strong><span id="stText"></span></div>
+  <section class="notice" id="notice" hidden><h2></h2><p></p><button class="btn quiet small wide" type="button"></button></section>
+  <section id="results" hidden>
+    <div class="listhead"><h2 id="count"></h2><button class="chip" id="named" aria-pressed="false">Avec un nom</button></div>
+    <ul id="list"></ul>
+    <p id="filtered" style="color:var(--dim);font-size:15px" hidden>Aucun appareil détecté n’a transmis de nom. Touchez « Avec un nom » pour tout afficher.</p>
+  </section>
+</main>
+
+<div class="dock"><div>
+  <button class="btn primary" id="start">Lancer le scan</button>
+  <button class="btn stop" id="stop" hidden>Arrêter le scan</button>
+  <button class="btn quiet" id="restart" hidden>Recommencer</button>
+</div></div>
+
+<dialog id="detail" aria-labelledby="dName">
+  <div class="sheethead"><h2 id="dName"></h2><button class="icon close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>
+  <div class="sheetbody">
+    <div class="gauge">
+      <div class="big" id="dBand"></div><div class="dbm" id="dDbm"></div>
+      <div id="dMeter"><div class="track"><i id="dBar"></i></div><div class="ends"><span>Signal faible</span><span>Signal fort</span></div>
+      <button class="btn quiet small wide" id="guide" aria-pressed="false">Guidage sonore</button></div>
+    </div>
+    <p id="dHint" style="margin-top:10px"></p>
+    <h3>Informations reçues</h3><dl id="dInfo"></dl>
+    <div id="dGattBox"><h3>Lues sur l’appareil</h3><dl id="dGatt"></dl></div>
+    <p class="err" id="dErr" role="status" hidden></p>
+    <div class="actions"><button class="btn primary small" id="connect"></button><button class="btn quiet small" id="grant" hidden>Autoriser via le sélecteur</button></div>
+  </div>
+</dialog>
+
+<dialog id="compat" aria-labelledby="cTitle">
+  <div class="sheethead"><h2 id="cTitle"></h2><button class="icon close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>
+  <div class="sheetbody">
+    <p id="cText"></p>
+    <div id="cSolutions">
+      <h3>Pour scanner depuis cet iPhone</h3>
+      <div class="opt"><h4>Rester dans Safari avec beacio</h4>
+        <ol><li>Installez beacio, une extension Safari gratuite.</li><li>Dans Réglages, ouvrez Apps, Safari, Extensions, beacio, puis activez l’extension et autorisez les sites web.</li><li>Rechargez cette page dans un onglet Safari, à une adresse https://.</li></ol>
+        <a class="btn quiet small" href="https://apps.apple.com/app/id6761301368" target="_blank" rel="noopener noreferrer">Voir beacio sur l’App Store</a></div>
+      <div class="opt"><h4>Utiliser le navigateur Bluefy</h4>
+        <ol><li>Installez Bluefy, un navigateur avec accès Bluetooth.</li><li>Ouvrez-y l’adresse https:// de cette page.</li></ol>
+        <a class="btn quiet small" href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener noreferrer">Voir Bluefy sur l’App Store</a></div>
+      <p style="margin-top:12px">Ces deux apps viennent d’éditeurs indépendants d’Apple et de cette page. Chrome et Firefox sur iPhone ont la même limite que Safari.</p>
+    </div>
+    <h3>Ce que ce navigateur permet</h3><ul class="tests" id="cTests"></ul>
+    <h3>À savoir</h3>
+    <p>Seuls les appareils Bluetooth Low Energy qui émettent sont détectables. Des écouteurs déjà connectés ou une enceinte Bluetooth classique peuvent rester invisibles.</p>
+    <p style="margin-top:8px">Sur le radar, l’éloignement du centre suit la puissance du signal reçue. L’angle est arbitraire : le Bluetooth web n’indique pas la direction.</p>
+    <p style="margin-top:8px">Murs, corps et orientation du téléphone font varier le signal. Il indique une proximité, pas une distance en mètres.</p>
+    <p style="margin-top:8px">Cette page n’envoie aucune donnée. Tout reste dans votre navigateur.</p>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const reduced = matchMedia('(prefers-reduced-motion:reduce)');
+
+/* ───────── Capacités réelles du navigateur ───────── */
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let scanRefused = false; // requestLEScan existe mais le navigateur l'a refusé comme non pris en charge
+
+function caps() {
+  const bt = navigator.bluetooth;
+  const proto = typeof BluetoothDevice === 'function' ? BluetoothDevice.prototype : null;
+  const probe = [...devices.values()].map(d => d.device).find(Boolean);
+  const has = k => (proto && k in proto) || (probe && typeof probe[k] === 'function');
+  return {
+    secure: window.isSecureContext,
+    api: !!bt,
+    scan: !!bt && typeof bt.requestLEScan === 'function' && !scanRefused,
+    chooser: !!bt && typeof bt.requestDevice === 'function',
+    watch: !!has('watchAdvertisements')
+  };
+}
+const usable = c => c.scan || c.chooser;
+const extensionDormant = () => !navigator.bluetooth &&
+  (window.__beacio?.status === 'installed' || document.documentElement.dataset.beacioInstalled === 'true');
+
+/* ───────── Dictionnaires Bluetooth SIG ───────── */
+const BASE = '-0000-1000-8000-00805f9b34fb';
+const SERVICES = {'1800':'Accès générique','1801':'Attributs génériques','1802':'Alerte immédiate','1803':'Perte de lien','1804':'Puissance d’émission','1805':'Heure','1808':'Glycémie','1809':'Thermomètre médical','180a':'Informations appareil','180d':'Fréquence cardiaque','180f':'Batterie','1810':'Tension artérielle','1812':'Clavier, souris ou manette','1814':'Course à pied','1816':'Vitesse et cadence vélo','1818':'Puissance vélo','1819':'Position et navigation','181a':'Capteur d’environnement','181d':'Balance','1822':'Oxymètre','1826':'Appareil de fitness','184e':'Audio LE','fe2c':'Google Fast Pair','fd6f':'Notification d’exposition','feaa':'Balise Eddystone','fcf1':'Google','feed':'Tile'};
+const COMPANIES = {0x0006:'Microsoft',0x004C:'Apple',0x0059:'Nordic Semiconductor',0x006B:'Polar',0x0075:'Samsung',0x0087:'Garmin',0x009E:'Bose',0x00E0:'Google',0x012D:'Sony',0x0171:'Amazon',0x01DA:'Logitech',0x027D:'Huawei',0x02E5:'Espressif',0x038F:'Xiaomi'};
+const OPTIONAL = ['generic_access','battery_service','device_information','heart_rate','environmental_sensing','health_thermometer','cycling_power','cycling_speed_and_cadence','running_speed_and_cadence','fitness_machine','weight_scale','immediate_alert','link_loss','tx_power'];
+const shortId = u => { u = String(u).toLowerCase(); return u.startsWith('0000') && u.endsWith(BASE) ? u.slice(4, 8) : null; };
+const svcName = u => { const s = shortId(u); return s ? (SERVICES[s] || 'Service 0x' + s.toUpperCase()) : String(u); };
+const hex4 = n => '0x' + n.toString(16).toUpperCase().padStart(4, '0');
+const hexData = v => { try { return [...new Uint8Array(v.buffer, v.byteOffset, v.byteLength)].map(b => b.toString(16).padStart(2, '0')).join(' '); } catch { return ''; } };
+
+/* ───────── Son (Web Audio, synthétisé localement) ───────── */
+const audio = {
+  ctx: null, on: true,
+  unlock() {
+    if (!this.on) return;
+    try {
+      this.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    } catch { /* audio indisponible */ }
+  },
+  tone(f0, f1, dur, vol = .12, delay = 0, type = 'sine') {
+    const c = this.ctx;
+    if (!this.on || !c || c.state === 'closed') return;
+    const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + .012);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(c.destination);
+    o.start(t); o.stop(t + dur + .02);
+  },
+  start() { this.tone(260, 780, .32, .13); this.tone(780, 1170, .3, .08, .16); },
+  stop() { this.tone(700, 210, .34, .12); },
+  sweep() { this.tone(520, 430, .55, .035); },
+  found() { this.tone(1320, 1320, .12, .1); this.tone(1980, 1980, .26, .08, .09); },
+  select() { this.tone(920, 1080, .08, .08); },
+  error() { this.tone(240, 190, .18, .13, 0, 'triangle'); this.tone(200, 150, .26, .13, .17, 'triangle'); },
+  guide(level) { const f = 500 + level * 1100; this.tone(f, f, .07, .14); }
+};
+try { audio.on = localStorage.getItem('radar-son') !== '0'; } catch {}
+
+/* ───────── État ───────── */
+const devices = new Map();      // id -> fiche
+let state = 'idle';             // idle | starting | scanning | choosing | watching | stopped
+let run = 0;                    // jeton : invalide les réponses tardives après un arrêt
+let scan = null, watchCtl = null, wake = null;
+let startedAt = 0, message = null, selected = null, guideOn = false, guideAt = 0, namedOnly = false;
+const busy = () => state !== 'idle' && state !== 'stopped';
+const FRESH = 10000;            // au-delà, une mesure est présentée comme ancienne
+
+/* RSSI : on n'accepte que des mesures plausibles (127 et 0 signifient « indisponible »). */
+const validRssi = r => typeof r === 'number' && Number.isFinite(r) && r < 0 && r > -127;
+const level = r => Math.min(1, Math.max(0, (r + 100) / 65));      // −100 dBm → 0, −35 dBm → 1
+const radius = r => .14 + (1 - level(r)) * .74;
+const isFresh = d => busy() && d.rssi !== null && Date.now() - d.rssiAt < FRESH;
+function band(r) {
+  if (r >= -55) return { n: 4, t: 'Très proche' };
+  if (r >= -70) return { n: 3, t: 'Proche' };
+  if (r >= -85) return { n: 2, t: 'À distance moyenne' };
+  return { n: 1, t: 'Éloigné' };
+}
+const maker = d => { for (const id of d.mfr.keys()) if (COMPANIES[id]) return COMPANIES[id]; return null; };
+const label = d => d.name || (maker(d) ? 'Appareil sans nom (' + maker(d) + ')' : 'Appareil sans nom');
+const dbm = r => '−' + Math.abs(Math.round(r)) + ' dBm';
+function ago(t) { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 2 ? 'à l’instant' : s < 60 ? 'il y a ' + s + ' s' : 'il y a ' + Math.floor(s / 60) + ' min'; }
+
+function record(device) {
+  const id = device.id || device;
+  let d = devices.get(id);
+  if (!d) {
+    let h = 2166136261;
+    for (const c of String(device.id || Math.random())) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    d = { id, device, name: null, granted: false, rssi: null, raw: null, rssiAt: 0, seen: Date.now(), first: Date.now(), ads: 0,
+      tx: null, appearance: null, uuids: new Set(), mfr: new Map(), sdata: new Map(),
+      angle: ((h >>> 0) % 3600) / 3600 * Math.PI * 2, r: null, flash: 1, conn: 'off', gatt: [], error: '', needGrant: false, el: null };
+    devices.set(id, d);
+    if (devices.size > 250) { // adresses tournantes : on oublie la plus ancienne
+      let old = null;
+      for (const x of devices.values()) if (x !== d && x !== selected && !x.granted && (!old || x.seen < old.seen)) old = x;
+      if (old) { old.el?.remove(); devices.delete(old.id); }
+    }
+    audio.found();
+  }
+  d.device = device;
+  if (device.name) d.name = device.name;
+  return d;
+}
+
+const handled = new WeakSet(); // un événement peut remonter de l'appareil à navigator.bluetooth
+function onAdvert(e) {
+  if (handled.has(e) || !e.device || !busy()) return;
+  handled.add(e);
+  const d = record(e.device);
+  if (e.name) d.name = e.name;
+  d.ads++; d.seen = Date.now();
+  if (validRssi(e.rssi)) {
+    d.raw = e.rssi;
+    d.rssi = d.rssi === null || Date.now() - d.rssiAt > FRESH ? e.rssi : d.rssi + .3 * (e.rssi - d.rssi);
+    d.rssiAt = Date.now();
+  }
+  if (typeof e.txPower === 'number' && e.txPower !== 127) d.tx = e.txPower;
+  if (typeof e.appearance === 'number') d.appearance = e.appearance;
+  try { for (const u of e.uuids || []) d.uuids.add(String(u)); } catch {}
+  try { e.manufacturerData?.forEach((v, k) => d.mfr.set(Number(k), hexData(v))); } catch {}
+  try { e.serviceData?.forEach((v, k) => d.sdata.set(String(k), hexData(v))); } catch {}
+  if (d.ads === 1) render();
+  kick();
+}
+
+/* ───────── Scan ───────── */
+function launch() {
+  audio.unlock();
+  message = null;
+  const c = caps();
+  if (!usable(c)) { audio.error(); render(); openCompat(); return; }
+  audio.start();
+  c.scan ? startScan() : choose();
+}
+
+async function startScan() {
+  const me = ++run, bt = navigator.bluetooth;
+  setState('starting');
+  bt.addEventListener('advertisementreceived', onAdvert);
+  try {
+    const s = await bt.requestLEScan({ acceptAllAdvertisements: true, keepRepeatedDevices: true });
+    if (me !== run) { try { s?.stop(); } catch {} return; }
+    scan = s;
+    setState('scanning');
+    keepAwake();
+  } catch (e) {
+    if (me !== run) return;
+    if ((e.name === 'NotSupportedError' || e.name === 'TypeError') && typeof bt.requestDevice === 'function') {
+      scanRefused = true;
+      message = { t: 'Balayage direct indisponible', p: 'Ce navigateur refuse le scan continu. Relancez le scan : le sélecteur d’appareils du système prendra le relais.' };
+    } else message = explain(e, 'scan');
+    fail();
+  }
+}
+
+async function choose() {
+  const me = ++run;
+  setState('choosing');
+  let device;
+  try {
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: OPTIONAL });
+  } catch (e) {
+    if (me !== run) return;
+    message = explain(e, 'choose');
+    return fail();
+  }
+  if (me !== run) return;
+  const d = record(device);
+  d.granted = true; d.seen = Date.now();
+  await watchGranted(me);
+}
+
+async function watchGranted(me) {
+  watchCtl = new AbortController();
+  const list = [...devices.values()].filter(d => d.granted && typeof d.device.watchAdvertisements === 'function');
+  setState(list.length ? 'watching' : 'stopped');
+  if (!list.length) {
+    message = { t: 'Signal non communiqué', p: 'L’appareil choisi est dans la liste, mais ce navigateur ne transmet pas la puissance de son signal. La proximité ne peut donc pas être affichée.' };
+    return render();
+  }
+  keepAwake();
+  const ctl = watchCtl;
+  const res = await Promise.allSettled(list.map(d => {
+    d.device.addEventListener('advertisementreceived', onAdvert);
+    return d.device.watchAdvertisements({ signal: ctl.signal });
+  }));
+  if (me !== run) { list.forEach(unwatch); return; }
+  if (res.every(r => r.status === 'rejected')) {
+    message = { t: 'Signal non communiqué', p: 'Le navigateur a refusé la lecture du signal de cet appareil. Ses autres informations restent accessibles.' };
+    halt(); setState('stopped');
+  }
+}
+function unwatch(d) {
+  d.device.removeEventListener?.('advertisementreceived', onAdvert);
+  try { d.device.unwatchAdvertisements?.()?.catch?.(() => {}); } catch {}
+}
+
+function halt() {
+  run++;
+  try { scan?.stop(); } catch {}
+  scan = null;
+  navigator.bluetooth?.removeEventListener?.('advertisementreceived', onAdvert);
+  if (watchCtl) { watchCtl.abort(); watchCtl = null; for (const d of devices.values()) if (d.granted) unwatch(d); }
+  wake?.release().catch(() => {}); wake = null;
+}
+function fail() { halt(); audio.error(); setState('stopped'); }
+function stopScan() { if (!busy()) return; message = null; halt(); audio.stop(); setState('stopped'); }
+function restart() {
+  halt();
+  for (const d of devices.values()) { d.connRun = 0; try { d.device.gatt?.disconnect(); } catch {} }
+  devices.clear(); selected = null; $('list').textContent = '';
+  state = 'idle'; launch();
+}
+async function keepAwake() {
+  const me = run;
+  try { const w = await navigator.wakeLock?.request('screen'); if (me !== run) w?.release(); else wake = w || null; } catch {}
+}
+
+function explain(e, ctx) {
+  const m = e?.message || '';
+  if (/not enabled Web Bluetooth for this origin/i.test(m)) return { t: 'Extension à activer sur ce site', p: 'Dans Safari, touchez le menu de la page dans la barre d’adresse, choisissez beacio, puis activez le Bluetooth pour ce site.' };
+  if (/reload this page|activation timed out/i.test(m)) return { t: 'Rechargez la page', p: 'L’extension Bluetooth n’a pas répondu. Rechargez la page, puis relancez le scan.' };
+  if (/adapter|turned off|powered off/i.test(m)) return { t: 'Bluetooth indisponible', p: 'Activez le Bluetooth dans les réglages, puis relancez le scan.' };
+  if (/policy|disallowed/i.test(m) || (e?.name === 'SecurityError' && self !== top)) return { t: 'Bluetooth bloqué dans cette page', p: 'La page est affichée à l’intérieur d’un autre site. Ouvrez-la directement dans son propre onglet.' };
+  if (e?.name === 'NotFoundError' && ctx === 'choose') return { t: 'Aucun appareil choisi', p: 'Le sélecteur a été fermé sans choix. Vérifiez que l’appareil est allumé et visible, puis relancez le scan.' };
+  if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') return { t: 'Autorisation refusée', p: 'Le navigateur n’a pas donné accès au Bluetooth. Autorisez-le pour ce site et dans les réglages de confidentialité, puis réessayez.' };
+  return { t: 'Le scan n’a pas pu démarrer', p: 'Réponse du navigateur : ' + (m || e?.name || 'erreur inconnue') };
+}
+
+/* ───────── Connexion GATT ───────── */
+const limit = (p, ms) => { let t; return Promise.race([p, new Promise((_, r) => { t = setTimeout(() => r(new DOMException('Délai dépassé', 'TimeoutError')), ms); })]).finally(() => clearTimeout(t)); };
+const text = v => new TextDecoder().decode(v).replace(/\0+$/, '').trim();
+const READS = [
+  ['battery_service', 'battery_level', 'Batterie', v => v.getUint8(0) + ' %'],
+  ['generic_access', 'gap.device_name', 'Nom interne', text],
+  ['device_information', 'manufacturer_name_string', 'Fabricant', text],
+  ['device_information', 'model_number_string', 'Modèle', text],
+  ['device_information', 'hardware_revision_string', 'Version matérielle', text],
+  ['device_information', 'firmware_revision_string', 'Micrologiciel', text],
+  ['device_information', 'software_revision_string', 'Logiciel', text]
+];
+let connSeq = 0;
+async function connect(d) {
+  const me = d.connRun = ++connSeq;
+  const alive = () => d.connRun === me;
+  d.conn = 'connecting'; d.error = ''; d.gatt = []; d.needGrant = false; renderDetail();
+  const dev = d.device;
+  if (!d.wired) d.wired = new WeakSet();
+  if (!d.wired.has(dev)) { d.wired.add(dev); dev.addEventListener('gattserverdisconnected', () => { if (d.conn === 'on') { d.conn = 'off'; d.connRun = 0; d.error = 'L’appareil s’est déconnecté.'; renderDetail(); } }); }
+  try {
+    const server = await limit(dev.gatt.connect(), 15000);
+    if (!alive()) return;
+    const out = [];
+    try {
+      const svcs = await limit(server.getPrimaryServices(), 10000);
+      out.push(['Services accessibles', svcs.map(s => svcName(s.uuid)).join(', ')]);
+    } catch { /* aucun service autorisé */ }
+    const cache = {};
+    for (const [s, c, name, parse] of READS) {
+      if (!alive()) return;
+      try {
+        cache[s] ??= limit(server.getPrimaryService(s), 6000);
+        const ch = await (await cache[s]).getCharacteristic(c);
+        const val = parse(await limit(ch.readValue(), 6000));
+        if (val) out.push([name, val]);
+      } catch { /* information non fournie par l'appareil */ }
+    }
+    if (!alive()) return;
+    if (!dev.gatt.connected) throw new DOMException('Connexion perdue', 'NetworkError');
+    d.gatt = out; d.conn = 'on';
+    if (!out.length) d.error = 'Connexion réussie, mais l’appareil ne partage aucune information lisible.';
+    audio.found();
+  } catch (e) {
+    if (!alive()) return;
+    d.connRun = 0; d.conn = 'off';
+    try { dev.gatt.disconnect(); } catch {}
+    d.needGrant = !d.granted && caps().chooser;
+    d.error = e.name === 'TimeoutError' ? 'L’appareil n’a pas répondu à temps. Rapprochez-vous et réessayez.'
+      : d.needGrant ? 'La connexion demande votre accord pour cet appareil. Choisissez-le dans le sélecteur du système.'
+      : 'Connexion impossible. L’appareil est peut-être hors de portée, déjà connecté ailleurs ou il refuse les connexions.';
+    audio.error();
+  }
+  renderDetail();
+}
+function disconnect(d) { d.connRun = 0; d.conn = 'off'; d.error = ''; try { d.device.gatt.disconnect(); } catch {} renderDetail(); }
+async function grant(d) {
+  try {
+    const opt = d.name ? { filters: [{ name: d.name }], optionalServices: OPTIONAL } : { acceptAllDevices: true, optionalServices: OPTIONAL };
+    const dev = await navigator.bluetooth.requestDevice(opt);
+    const n = record(dev);
+    n.granted = true; n.seen = Date.now(); n.needGrant = false;
+    selected = n; render(); connect(n);
+  } catch (e) { d.error = explain(e, 'choose').p; renderDetail(); }
+}
+
+/* ───────── Interface ───────── */
+function setState(s) { state = s; if (s === 'starting' || s === 'choosing') startedAt = Date.now(); render(); kick(); }
+
+function statusText() {
+  const n = devices.size, c = caps();
+  if (state === 'starting') return ['Ouverture du Bluetooth…', 'Acceptez la demande d’autorisation si elle s’affiche.'];
+  if (state === 'choosing') return ['Recherche en cours…', 'Choisissez un appareil dans la fenêtre du navigateur.'];
+  if (state === 'scanning') return n ? ['Scan en cours', 'Touchez un appareil pour le localiser.']
+    : ['Scan en cours…', Date.now() - startedAt > 12000 ? 'Rien pour l’instant. Vérifiez que l’appareil est allumé et en mode visible.' : 'À l’écoute des appareils à proximité.'];
+  if (state === 'watching') return ['Suivi du signal', [...devices.values()].some(isFresh) ? 'Déplacez-vous pour voir le signal évoluer.' : 'En attente d’une première mesure de l’appareil.'];
+  if (state === 'stopped') return ['Scan arrêté', n ? 'Les valeurs affichées sont les dernières reçues.' : 'Aucun appareil détecté.'];
+  if (!usable(c)) return ['Bluetooth inaccessible', isIOS ? 'Safari sur iPhone ne permet pas ce scan sans extension.' : 'Ce navigateur ne permet pas ce scan.'];
+  return ['Prêt à scanner', c.scan ? 'Le radar affichera les appareils qui émettent autour de vous.' : 'Le navigateur vous demandera de choisir un appareil.'];
+}
+
+function render() {
+  const c = caps(), b = busy();
+  $('radar').classList.toggle('live', b);
+  $('start').hidden = b; $('stop').hidden = !b;
+  $('restart').hidden = state === 'idle' || !usable(c);
+  $('start').textContent = state === 'stopped' && devices.size ? (c.scan ? 'Reprendre' : 'Ajouter') : 'Lancer le scan';
+  const [t, p] = statusText();
+  if ($('stTitle').textContent !== t) $('stTitle').textContent = t;
+  if ($('stText').textContent !== p) $('stText').textContent = p;
+
+  const box = $('notice'), blocked = !usable(c);
+  box.hidden = !message && !blocked;
+  box.classList.toggle('warn', !!message);
+  if (!box.hidden) {
+    const m = message || (extensionDormant()
+      ? { t: 'beacio est installé mais inactif', p: 'Autorisez l’extension sur ce site depuis le menu de la page dans Safari, puis rechargez.' }
+      : { t: 'Pourquoi le scan est bloqué', p: isIOS ? 'Apple n’a pas intégré le Bluetooth web à Safari. Une extension gratuite ou un autre navigateur peut l’ajouter.' : 'Ouvrez cette page dans Chrome ou Edge, à une adresse https://.' });
+    const [h, q, btn] = box.children;
+    if (h.textContent !== m.t) h.textContent = m.t;
+    if (q.textContent !== m.p) q.textContent = m.p;
+    btn.textContent = blocked ? 'Voir les solutions' : 'Compatibilité et aide';
+  }
+  renderList();
+  renderDetail();
+}
+
+function renderList() {
+  $('results').hidden = !devices.size;
+  $('count').textContent = devices.size + (devices.size > 1 ? ' appareils' : ' appareil');
+  const all = [...devices.values()];
+  const rank = d => d.rssi === null ? 0 : band(d.rssi).n + (isFresh(d) || !busy() ? 10 : 0);
+  const shown = all.filter(d => !namedOnly || d.name).sort((a, b) => rank(b) - rank(a) || a.first - b.first);
+  $('filtered').hidden = shown.length > 0 || !devices.size;
+  const ul = $('list');
+  for (const d of all) {
+    if (!d.el) {
+      const li = document.createElement('li');
+      li.innerHTML = '<button class="dev new" type="button"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="who"><b></b><small></small></span><span class="val"></span></button>';
+      li.firstChild.addEventListener('click', () => select(d));
+      li.firstChild.addEventListener('animationend', e => e.currentTarget.classList.remove('new'));
+      d.el = li;
+    }
+    const b = d.el.firstChild, set = (q, t) => { const n = b.querySelector(q); if (n.textContent !== t) n.textContent = t; };
+    const fresh = isFresh(d);
+    b.classList.toggle('sel', d === selected);
+    b.classList.toggle('stale', !fresh);
+    b.querySelector('.bars').dataset.n = d.rssi === null ? 0 : band(d.rssi).n;
+    set('b', label(d));
+    set('small', d.rssi === null ? 'Proximité inconnue' : band(d.rssi).t + (fresh ? '' : ', ' + ago(d.rssiAt)));
+    set('.val', d.rssi === null ? 'Sans signal' : dbm(d.rssi));
+    b.querySelector('.val').classList.toggle('none', d.rssi === null);
+  }
+  const want = new Set(shown.map(d => d.el));
+  for (const li of [...ul.children]) if (!want.has(li)) li.remove();
+  shown.forEach((d, i) => { if (ul.children[i] !== d.el) ul.insertBefore(d.el, ul.children[i] || null); });
+}
+
+function select(d) {
+  audio.unlock(); audio.select();
+  selected = d; setGuide(false);
+  render(); kick();
+  const s = $('detail'); if (!s.open) s.showModal(); s.scrollTop = 0;
+}
+function setGuide(v) { guideOn = v; guideAt = 0; $('guide').setAttribute('aria-pressed', v); $('guide').textContent = v ? 'Arrêter le guidage sonore' : 'Guidage sonore'; }
+
+function fill(dl, rows) {
+  const key = JSON.stringify(rows);
+  if (dl._k === key) return; dl._k = key;
+  dl.replaceChildren(...rows.map(([k, v, code]) => {
+    const w = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd');
+    a.textContent = k; b.textContent = v; if (code) b.className = 'code';
+    w.append(a, b); return w;
+  }));
+}
+function renderDetail() {
+  const d = selected; if (!d) return;
+  const fresh = isFresh(d), has = d.rssi !== null;
+  $('dName').textContent = label(d);
+  $('dBand').textContent = has ? (fresh ? band(d.rssi).t : 'Signal non actualisé') : 'Proximité inconnue';
+  $('dDbm').textContent = has ? dbm(d.rssi) + (fresh ? ' en moyenne' : ', reçu ' + ago(d.rssiAt)) : 'Aucune mesure de signal reçue';
+  $('dDbm').classList.toggle('off', !fresh);
+  $('dMeter').hidden = !has;
+  $('dBar').style.transform = 'scaleX(' + (has ? level(d.rssi) : 0) + ')';
+  $('dBar').style.opacity = fresh ? 1 : .35;
+  $('guide').disabled = !fresh && !guideOn;
+  $('dHint').textContent = !has ? 'Le navigateur n’a transmis aucune puissance de signal pour cet appareil. Rien n’est estimé à la place.'
+    : fresh ? 'Marchez lentement : le signal monte quand vous approchez. Avec le guidage sonore, les bips s’accélèrent.'
+    : busy() ? 'L’appareil n’émet plus ou s’est éloigné.' : 'Relancez le scan pour actualiser le signal.';
+  const rows = [];
+  if (d.name) rows.push(['Nom', d.name]);
+  if (maker(d)) rows.push(['Fabricant annoncé', maker(d)]);
+  if (d.raw !== null) rows.push(['Dernière mesure brute', dbm(d.raw)]);
+  if (d.tx !== null) rows.push(['Puissance d’émission', d.tx + ' dBm']);
+  if (d.uuids.size) rows.push(['Services annoncés', [...d.uuids].map(svcName).join(', ')]);
+  if (d.appearance !== null) rows.push(['Code d’apparence', hex4(d.appearance)]);
+  for (const [k, v] of d.mfr) rows.push(['Données ' + (COMPANIES[k] || hex4(k)), v || 'vides', 1]);
+  for (const [k, v] of d.sdata) rows.push(['Données ' + (shortId(k) ? svcName(k) : 'de service'), v || 'vides', 1]);
+  if (d.ads) rows.push(['Annonces reçues', String(d.ads)]);
+  rows.push([d.ads ? 'Dernière annonce' : 'Sélectionné', ago(d.seen)]);
+  if (typeof d.device.id === 'string') rows.push(['Identifiant pour ce site', d.device.id, 1]);
+  fill($('dInfo'), rows);
+  $('dGattBox').hidden = !d.gatt.length; fill($('dGatt'), d.gatt);
+  $('dErr').hidden = !d.error; if ($('dErr').textContent !== d.error) $('dErr').textContent = d.error;
+  const cb = $('connect');
+  cb.hidden = !d.device.gatt;
+  cb.className = 'btn small ' + (d.conn === 'off' ? 'primary' : 'quiet');
+  cb.textContent = d.conn === 'on' ? 'Se déconnecter' : d.conn === 'connecting' ? 'Annuler la connexion' : 'Se connecter et lire les infos';
+  $('grant').hidden = !d.needGrant;
+}
+
+function openCompat() {
+  const c = caps(), ok = usable(c), dormant = extensionDormant();
+  $('cTitle').textContent = ok ? 'Compatibilité' : 'Bluetooth inaccessible ici';
+  $('cText').textContent = ok
+    ? (c.scan ? 'Ce navigateur propose le scan en direct. Le radar affiche les appareils et leur signal tels qu’ils sont reçus.'
+              : 'Ce navigateur ne propose pas le scan en direct. Il ouvre un sélecteur où vous autorisez un appareil à la fois.')
+    : dormant ? 'L’extension beacio est installée mais n’est pas active sur cette page. Autorisez-la depuis le menu de la page dans Safari, puis rechargez.'
+    : isIOS ? 'Safari sur iPhone n’inclut pas Web Bluetooth, la technologie qui permet à une page web de détecter des appareils. Aucun code ne peut contourner cette limite, et cette page n’invente pas de résultats.'
+    : !c.secure ? 'Le Bluetooth web exige une adresse sécurisée https://. Cette page est ouverte autrement.'
+    : 'Ce navigateur n’inclut pas Web Bluetooth. Essayez Chrome ou Edge sur ordinateur ou Android.';
+  $('cSolutions').hidden = ok || !isIOS;
+  const tests = [['Page sécurisée (https)', c.secure && location.protocol !== 'file:'], ['Accès au Bluetooth web', c.api], ['Choisir un appareil', c.chooser], ['Scanner tous les appareils', c.scan], ['Suivre le signal d’un appareil choisi', c.watch]];
+  $('cTests').replaceChildren(...tests.map(([t, v]) => {
+    const li = document.createElement('li'), s = document.createElement('span'), e = document.createElement('em');
+    s.textContent = t; e.textContent = v ? 'Disponible' : 'Indisponible'; e.className = v ? 'ok' : '';
+    li.append(s, e); return li;
+  }));
+  if (!$('compat').open) $('compat').showModal();
+  $('compat').scrollTop = 0;
+}
+
+/* ───────── Dessin du radar ───────── */
+$('grid').innerHTML = [-50, -70, -90].map(r => { const R = radius(r) * 50; return `<circle r="${R}"/><text x="0" y="${-R - 1}">−${-r}</text>`; }).join('')
+  + '<path d="M-49 0H49M0-49V49M-34.6-34.6 34.6 34.6M34.6-34.6-34.6 34.6" opacity=".45"/><circle class="rim" r="48.6"/><circle class="me" r="1.5"/>';
+const cv = $('blips'), g = cv.getContext('2d');
+let W = 0, raf = 0, last = 0, sweepA = 0;
+function resize() { const w = cv.clientWidth, k = Math.min(3, devicePixelRatio || 1); if (!w) return; W = w; cv.width = cv.height = Math.round(w * k); g.setTransform(k, 0, 0, k, 0, 0); kick(); }
+new ResizeObserver(resize).observe($('radar'));
+/* Au bord : appareils sans mesure de signal. */
+const target = d => d.rssi === null ? .95 : radius(d.rssi);
+const onRadar = d => !busy() || d === selected || d.rssi === null || Date.now() - d.rssiAt < 30000;
+const pos = d => { const r = (d.r ?? target(d)) * W / 2; return [W / 2 + Math.sin(d.angle) * r, W / 2 - Math.cos(d.angle) * r]; };
+
+function kick() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+function frame(now) {
+  raf = 0;
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  const b = busy(), rm = reduced.matches; let moving = b;
+  const prev = sweepA;
+  if (b) {
+    sweepA += dt * Math.PI * 2 / 3.6;
+    if (sweepA >= Math.PI * 2) { sweepA -= Math.PI * 2; if (!guideOn) audio.sweep(); }
+    if (!rm) $('sweep').style.transform = 'rotate(' + sweepA + 'rad)';
+  }
+  g.clearRect(0, 0, W, W);
+  const labels = [];
+  for (const d of devices.values()) {
+    if (!onRadar(d)) continue;
+    const t = target(d);
+    d.r = d.r === null || rm ? t : d.r + (t - d.r) * Math.min(1, dt * 5);
+    if (Math.abs(t - d.r) > .002) moving = true;
+    const crossed = b && (prev <= sweepA ? d.angle > prev && d.angle <= sweepA : d.angle > prev || d.angle <= sweepA);
+    d.flash = crossed ? 1 : Math.max(0, d.flash - dt / 2.4);
+    if (d.flash > 0) moving = true;
+    const [x, y] = pos(d), fr = isFresh(d), f = rm ? .5 : d.flash;
+    g.globalAlpha = fr || d.rssi === null ? .7 + .3 * f : .45;
+    if (fr) {
+      const R = 10 + 14 * f, gr = g.createRadialGradient(x, y, 0, x, y, R);
+      gr.addColorStop(0, 'rgba(46,230,255,.75)'); gr.addColorStop(1, 'rgba(47,123,255,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, R, 0, 7); g.fill();
+    }
+    g.beginPath(); g.arc(x, y, 4.5, 0, 7);
+    if (d.rssi === null) { g.fillStyle = '#081330'; g.fill(); g.strokeStyle = '#a9c6f0'; g.lineWidth = 2; g.stroke(); }
+    else { g.fillStyle = fr ? '#dffaff' : '#8fb0de'; g.fill(); }
+    if (d === selected) { g.globalAlpha = 1; g.strokeStyle = '#2ee6ff'; g.lineWidth = 1.5; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x, y, 13, i * Math.PI / 2 + .3, i * Math.PI / 2 + 1.27); g.stroke(); } }
+    if (d.name) labels.push([d, x, y]);
+  }
+  /* Noms : les signaux les plus forts d'abord, sans chevauchement. */
+  g.font = '600 12px -apple-system,system-ui,sans-serif'; g.textBaseline = 'middle';
+  const used = [];
+  labels.sort((a, c) => (c[0] === selected) - (a[0] === selected) || (c[0].rssi ?? -200) - (a[0].rssi ?? -200));
+  for (const [d, x, y] of labels) {
+    const s = d.name.length > 16 ? d.name.slice(0, 15) + '…' : d.name, w = g.measureText(s).width;
+    const lx = Math.max(2, Math.min(W - w - 2, x > W / 2 ? x - w - 12 : x + 12)), box = [lx, y - 8, lx + w, y + 8];
+    if (used.some(u => u[0] < box[2] + 3 && u[2] > box[0] - 3 && u[1] < box[3] && u[3] > box[1])) continue;
+    used.push(box);
+    g.globalAlpha = isFresh(d) || d.rssi === null ? 1 : .65;
+    g.lineWidth = 3; g.strokeStyle = 'rgba(3,10,28,.85)'; g.lineJoin = 'round'; g.strokeText(s, lx, y);
+    g.fillStyle = '#eaf4ff'; g.fillText(s, lx, y);
+  }
+  g.globalAlpha = 1;
+  /* Guidage : cadence calculée sur la dernière mesure réelle, muet si elle est ancienne. */
+  if (guideOn && selected && isFresh(selected) && now >= guideAt) { const l = level(selected.rssi); audio.guide(l); guideAt = now + 1100 - 980 * l; }
+  if (moving && !document.hidden) raf = requestAnimationFrame(frame);
+}
+cv.addEventListener('click', e => {
+  const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  let best = null, bd = 28;
+  for (const d of devices.values()) { if (!onRadar(d)) continue; const [a, c] = pos(d), q = Math.hypot(a - x, c - y); if (q < bd) { bd = q; best = d; } }
+  if (best) select(best);
+});
+
+/* ───────── Événements ───────── */
+$('start').onclick = launch;
+$('stop').onclick = stopScan;
+$('restart').onclick = restart;
+$('info').onclick = openCompat;
+$('notice').querySelector('button').onclick = openCompat;
+$('named').onclick = e => { namedOnly = !namedOnly; e.currentTarget.setAttribute('aria-pressed', namedOnly); renderList(); };
+$('sound').setAttribute('aria-pressed', audio.on);
+$('sound').onclick = e => {
+  audio.on = !audio.on; e.currentTarget.setAttribute('aria-pressed', audio.on);
+  try { localStorage.setItem('radar-son', audio.on ? '1' : '0'); } catch {}
+  audio.unlock(); audio.select();
+};
+$('guide').onclick = () => {
+  if (!guideOn && !audio.on) $('sound').click();
+  audio.unlock(); setGuide(!guideOn); kick();
+};
+$('connect').onclick = () => { audio.unlock(); const d = selected; if (d) d.conn === 'off' ? connect(d) : disconnect(d); };
+$('grant').onclick = () => selected && grant(selected);
+for (const s of document.querySelectorAll('dialog')) {
+  s.querySelector('.close').onclick = () => s.close();
+  s.addEventListener('click', e => { if (e.target === s) s.close(); });
+}
+$('detail').addEventListener('close', () => { setGuide(false); renderList(); });
+
+setInterval(() => {
+  if (document.hidden) return;
+  if (state === 'scanning' && scan && scan.active === false) { message = { t: 'Scan interrompu', p: 'Le navigateur a mis fin au scan. Relancez-le pour continuer.' }; fail(); }
+  if (busy() || devices.size) render();
+}, 500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); kick(); if (busy() && !wake) keepAwake(); } else wake = null; });
+addEventListener('pagehide', () => { halt(); for (const d of devices.values()) { d.connRun = 0; d.conn = 'off'; try { d.device.gatt?.disconnect(); } catch {} } if (state !== 'idle') state = 'stopped'; });
+addEventListener('pageshow', () => render());
+/* Une extension Safari peut activer l'API un peu après le chargement. */
+let tries = 0; const late = setInterval(() => { if (navigator.bluetooth || ++tries > 15) clearInterval(late); if (!busy()) render(); }, 300);
+render();
+</script>
+</body>
+</html>
